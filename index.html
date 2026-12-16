@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101820">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Coffre – stockage multi-comptes</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+:root{--bg:#EDEFF2;--panel:#fff;--ink:#101820;--mut:#5B6672;--line:#D5DAE0;--blue:#1E4FD8;--warn:#E4572E}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:'Bricolage Grotesque',system-ui,sans-serif;line-height:1.45}
+main{max-width:720px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:2rem;font-weight:800;margin:0 0 4px;letter-spacing:-.02em}
+h2{font-size:1.1rem;font-weight:600;margin:28px 0 10px}
+p.sub{margin:0 0 20px;color:var(--mut)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:10px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.mail{font-weight:600;word-break:break-all}
+.nums{color:var(--mut);font-size:.9rem}
+.bar{position:relative;height:22px;background:#E3E7EC;border-radius:4px;margin:10px 0 4px;overflow:visible}
+.bar i{display:block;height:100%;background:var(--blue);border-radius:4px 0 0 4px}
+.bar.over i{background:var(--warn)}
+.bar b{position:absolute;top:-5px;bottom:-5px;width:3px;background:var(--ink);border-radius:2px}
+.bar em{position:absolute;top:26px;font-style:normal;font-size:.75rem;color:var(--mut);transform:translateX(-50%)}
+button,.btn{font:inherit;font-weight:600;border:1px solid var(--ink);background:var(--ink);color:#fff;border-radius:8px;padding:10px 14px;cursor:pointer;display:inline-block}
+button.ghost,.btn.ghost{background:transparent;color:var(--ink)}
+button.small{padding:4px 10px;font-size:.85rem}
+button:focus-visible,.btn:focus-within,summary:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.btn input{display:none}
+.tabs{display:flex;gap:6px;margin:6px 0 12px;overflow-x:auto}
+.tabs button{background:transparent;color:var(--ink);border-color:var(--line)}
+.tabs button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+details.f{background:var(--panel);border:1px solid var(--line);border-radius:8px;margin-bottom:6px}
+details.f summary{padding:10px 14px;cursor:pointer;display:flex;justify-content:space-between;gap:10px}
+details.f summary span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+details.f dl{margin:0;padding:0 14px 12px;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:.9rem}
+details.f dt{color:var(--mut)}details.f dd{margin:0;word-break:break-all}
+.msg{font-size:.9rem;padding:6px 0;color:var(--mut)}.msg.err{color:var(--warn)}
+label.fld{display:block;margin:8px 0;font-size:.9rem;color:var(--mut)}
+label.fld input{display:block;width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:6px;margin-top:4px;color:var(--ink)}
+ol{padding-left:20px;margin:6px 0}li{margin:4px 0}
+.empty{color:var(--mut);padding:16px 0}
+</style>
+</head>
+<body>
+<main>
+<h1>Coffre</h1>
+<p class="sub">Tous tes comptes Google Drive dans une seule interface.</p>
+
+<details class="panel" id="setup">
+<summary><b>Réglages et mise en route</b></summary>
+<ol>
+<li>Dans Google Cloud (gratuit), crée un projet et active l’API Google Drive.</li>
+<li>Crée un identifiant OAuth de type « Application Web » et ajoute l’adresse de cette page dans les origines autorisées.</li>
+<li>Dans l’écran de consentement, ajoute chacune de tes adresses comme utilisateur de test.</li>
+<li>Colle l’identifiant client ci-dessous.</li>
+</ol>
+<label class="fld">Identifiant client Google<input id="cid" placeholder="xxxx.apps.googleusercontent.com" autocomplete="off"></label>
+<label class="fld">Plafond de remplissage par compte (%)<input id="cap" type="number" min="10" max="100" step="1"></label>
+</details>
+
+<h2>Comptes</h2>
+<div id="accounts"></div>
+<button id="add">Connecter une adresse</button>
+
+<h2>Envoyer</h2>
+<div class="actions">
+<label class="btn ghost">Photos<input type="file" accept="image/*" multiple data-pick></label>
+<label class="btn ghost">Vidéos<input type="file" accept="video/*" multiple data-pick></label>
+<label class="btn ghost">Fichiers<input type="file" multiple data-pick></label>
+</div>
+<div id="msgs" aria-live="polite"></div>
+
+<h2>Fichiers</h2>
+<div class="tabs" id="tabs"></div>
+<div id="files"></div>
+</main>
+
+<script>
+const $=s=>document.querySelector(s);
+const store={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+let cfg=store.get('cfg',{clientId:'',cap:90});
+let accounts=store.get('accounts',[]);
+const tokens={},data={};
+let tab='all';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=n=>(n>=1e9?(n/1e9).toFixed(1)+' Go':n>=1e6?(n/1e6).toFixed(1)+' Mo':Math.max(1,Math.round(n/1e3))+' Ko').replace('.',',');
+const kind=m=>m.startsWith('image/')?'image':m.startsWith('video/')?'video':'other';
+const live=e=>tokens[e]&&tokens[e].exp>Date.now();
+
+function msg(t,err){const d=document.createElement('div');d.className='msg'+(err?' err':'');d.textContent=t;$('#msgs').prepend(d);}
+
+function auth(hint){return new Promise((res,rej)=>{
+  if(!window.google||!cfg.clientId)return rej(new Error('Ajoute d’abord ton identifiant client dans les réglages.'));
+  const c=google.accounts.oauth2.initTokenClient({
+    client_id:cfg.clientId,scope:'https://www.googleapis.com/auth/drive.file',
+    hint:hint||undefined,prompt:hint?'':'select_account',
+    callback:r=>r.error?rej(new Error(r.error)):res(r),
+    error_callback:e=>rej(new Error('Connexion annulée ou bloquée ('+(e.type||'erreur')+').'))
+  });
+  c.requestAccessToken();
+});}
+
+async function api(path,token){
+  const r=await fetch('https://www.googleapis.com/drive/v3/'+path,{headers:{Authorization:'Bearer '+token}});
+  if(!r.ok)throw new Error('Erreur Drive '+r.status);
+  return r.json();
+}
+
+async function connect(hint){
+  try{
+    const r=await auth(hint);
+    const a=await api('about?fields=user(emailAddress)',r.access_token);
+    const email=a.user.emailAddress;
+    tokens[email]={t:r.access_token,exp:Date.now()+(r.expires_in-60)*1000};
+    if(!accounts.includes(email)){accounts.push(email);store.set('accounts',accounts);}
+    await refresh(email);
+  }catch(e){msg(e.message,true);render();}
+}
+
+async function refresh(email){
+  const t=tokens[email].t;
+  const a=await api('about?fields=storageQuota',t);
+  const f=await api('files?pageSize=200&q='+encodeURIComponent('trashed=false')+'&orderBy='+encodeURIComponent('createdTime desc')+'&fields=files(id,name,mimeType,size,createdTime,webViewLink)',t);
+  data[email]={usage:+a.storageQuota.usage,limit:a.storageQuota.limit?+a.storageQuota.limit:0,files:f.files||[]};
+  render();
+}
+
+function pick(size){
+  for(const e of accounts){
+    const d=data[e];
+    if(!d||!live(e))continue;
+    const lim=d.limit||Infinity;
+    if((d.usage+size)/lim<=cfg.cap/100)return e;
+  }
+  return null;
+}
+
+async function upload(file,email){
+  const t=tokens[email].t;
+  const init=await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable',{
+    method:'POST',
+    headers:{Authorization:'Bearer '+t,'Content-Type':'application/json; charset=UTF-8','X-Upload-Content-Type':file.type||'application/octet-stream'},
+    body:JSON.stringify({name:file.name})
+  });
+  if(!init.ok)throw new Error('Envoi refusé ('+init.status+')');
+  const up=await fetch(init.headers.get('Location'),{method:'PUT',body:file});
+  if(!up.ok)throw new Error('Envoi interrompu ('+up.status+')');
+}
+
+async function handle(files){
+  for(const f of files){
+    const e=pick(f.size);
+    if(!e){msg('« '+f.name+' » : aucun compte connecté n’a assez de place sous le plafond de '+cfg.cap+' %.',true);continue;}
+    msg('Envoi de « '+f.name+' » vers '+e+'…');
+    try{await upload(f,e);data[e].usage+=f.size;msg('« '+f.name+' » enregistré dans '+e+'.');}
+    catch(x){msg('« '+f.name+' » : '+x.message,true);}
+  }
+  for(const e of accounts){if(live(e)){try{await refresh(e)}catch(x){}}}
+}
+
+function render(){
+  $('#accounts').innerHTML=accounts.length?accounts.map(e=>{
+    const d=data[e],ok=live(e);
+    let bar='';
+    if(d){
+      const lim=d.limit||0,pct=lim?Math.min(100,d.usage/lim*100):0,over=pct>=cfg.cap;
+      bar=`<div class="bar${over?' over':''}"><i style="width:${pct}%"></i><b style="left:${cfg.cap}%"></b><em style="left:${cfg.cap}%">plafond ${cfg.cap} %</em></div>
+      <div class="nums" style="margin-top:22px">${fmt(d.usage)} utilisés${lim?' sur '+fmt(lim):''} · ${d.files.length} fichier${d.files.length>1?'s':''} dans Coffre</div>`;
+    }
+    return `<div class="panel"><div class="row"><span class="mail">${esc(e)}</span>${ok?'':`<button class="small ghost" data-re="${esc(e)}">Reconnecter</button>`}</div>${bar}</div>`;
+  }).join(''):'<p class="empty">Aucun compte pour l’instant.</p>';
+
+  const labels={all:'Tout',image:'Photos',video:'Vidéos',other:'Fichiers'};
+  $('#tabs').innerHTML=Object.keys(labels).map(k=>`<button data-tab="${k}" aria-pressed="${tab===k}">${labels[k]}</button>`).join('');
+
+  const all=[];
+  for(const e of accounts)if(data[e])for(const f of data[e].files)all.push({...f,acc:e});
+  all.sort((a,b)=>b.createdTime.localeCompare(a.createdTime));
+  const list=all.filter(f=>tab==='all'||kind(f.mimeType)===tab);
+  $('#files').innerHTML=list.length?list.map(f=>`<details class="f"><summary><span>${esc(f.name)}</span><span class="nums">${f.size?fmt(+f.size):''}</span></summary>
+    <dl><dt>Enregistré dans</dt><dd>${esc(f.acc)}</dd><dt>Type</dt><dd>${esc(f.mimeType)}</dd><dt>Date</dt><dd>${new Date(f.createdTime).toLocaleString('fr-FR')}</dd>${f.webViewLink?`<dt>Lien</dt><dd><a href="${esc(f.webViewLink)}" target="_blank" rel="noopener">Ouvrir dans Drive</a></dd>`:''}</dl></details>`).join('')
+    :'<p class="empty">Rien ici. Connecte un compte et envoie un premier fichier.</p>';
+}
+
+document.addEventListener('click',e=>{
+  const re=e.target.closest('[data-re]');if(re)connect(re.dataset.re);
+  const tb=e.target.closest('[data-tab]');if(tb){tab=tb.dataset.tab;render();}
+});
+$('#add').onclick=()=>connect();
+document.querySelectorAll('[data-pick]').forEach(i=>i.onchange=()=>{handle([...i.files]);i.value='';});
+$('#cid').value=cfg.clientId;$('#cap').value=cfg.cap;
+$('#cid').onchange=e=>{cfg.clientId=e.target.value.trim();store.set('cfg',cfg);};
+$('#cap').onchange=e=>{cfg.cap=Math.min(100,Math.max(10,+e.target.value||90));e.target.value=cfg.cap;store.set('cfg',cfg);render();};
+if(!cfg.clientId)$('#setup').open=true;
+render();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+</body>
+</html>
