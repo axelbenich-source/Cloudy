@@ -111,6 +111,9 @@ header{backdrop-filter:blur(12px)}.t{border-radius:6px;transition:transform .12s
 #lk{position:fixed;inset:0;z-index:100;background:var(--bg);display:grid;place-items:center;text-align:center}#lk[hidden]{display:none}
 .lkb{display:grid;gap:14px;justify-items:center}.lkb input{font-size:1.6rem;letter-spacing:.4em;text-align:center;width:11em;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
 .dots{display:grid;grid-template-columns:repeat(3,68px);gap:26px;touch-action:none;padding:10px}.dots i{width:68px;height:68px;border-radius:50%;border:2px solid var(--line);background:var(--panel)}.dots i.on{background:var(--blue);border-color:var(--blue)}
+#msgs{z-index:120}.msg.up{pointer-events:auto;display:flex;align-items:center;gap:8px}.msg .x{pointer-events:auto;border:0;background:#fff3;color:inherit;border-radius:6px;padding:2px 9px;font:inherit}
+#upq{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 14px}#upq button{border:0;border-radius:14px;padding:6px 12px;background:#fff3;color:inherit;font:inherit;font-weight:600}
+.lkx{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:6px}
 </style>
 </head>
 <body>
@@ -127,7 +130,7 @@ header{backdrop-filter:blur(12px)}.t{border-radius:6px;transition:transform .12s
 <button id="pick">Depuis Google Photos</button>
 </div>
 <div id="msgs" aria-live="polite"></div>
-<button id="upq" hidden></button>
+<div id="upq" hidden><span id="upt"></span><button id="upp" aria-label="Pause">⏸</button><button id="upx">✕ Annuler</button></div>
 <div id="pk" class="panel" hidden></div>
 <div id="mn" hidden></div>
 <div id="v" role="dialog" aria-modal="true" aria-label="Visionneuse" hidden>
@@ -144,8 +147,9 @@ const tokens=store.get('tok',{}),data={};
 let view='all',acct=null,sort='new',selMode=false,cur=[],vcur=null,vurl=null,folder=null,unlocked=false,pkStop=false,pkGo=null,ed=null,lp=false,lpT=null,lpX=0,lpY=0,lay=store.get('lay',{}),hdOnly=false,lim=120,rq=0,sk=0;
 const folders=store.get('dirs',[]);
 const sel=new Set();
-let q='',dtf='',dupOnly=false,dupSet=new Set(),paused=false,lastRe=0,upN=0,away=0,lk=store.get('lock',null);
+let q='',dtf='',dupOnly=false,dupSet=new Set(),paused=false,lastRe=0,upN=0,away=0,bkT=0,bad=0,lk=mig(store.get('lock',null)),rcv=store.get('rec',null),bkOn=!!store.get('accounts',[]).length;
 const fav=new Set(store.get('fav',[])),tr={};
+{const _s=store.set;store.set=(k,v)=>{_s.call(store,k,v);if(['fav','dirs','lay','accounts','cfg'].includes(k))bkSoon();};}
 function applyTheme(){document.documentElement.dataset.theme=cfg.theme||'';}
 applyTheme();
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -176,7 +180,7 @@ function msg(t,err){const d=document.createElement('div');d.className='msg'+(err
 function auth(hint,scope){return new Promise((res,rej)=>{
   if(!cfg.clientId)return rej(new Error('Ajoute d’abord ton identifiant client dans Réglages.'));
   if(!window.google||!google.accounts)return rej(new Error('Service Google indisponible (hors-ligne ?). Réessaie plus tard.'));
-  const c=google.accounts.oauth2.initTokenClient({client_id:cfg.clientId,scope:scope||(cfg.full?'https://www.googleapis.com/auth/drive':'https://www.googleapis.com/auth/drive.file'),hint:hint||undefined,prompt:hint?'':'select_account',
+  const c=google.accounts.oauth2.initTokenClient({client_id:cfg.clientId,scope:scope||((cfg.full?'https://www.googleapis.com/auth/drive':'https://www.googleapis.com/auth/drive.file')+' https://www.googleapis.com/auth/drive.appdata'),hint:hint||undefined,prompt:hint?'':'select_account',
     callback:r=>r.error?rej(new Error(r.error)):res(r),
     error_callback:e=>rej(new Error('Connexion annulée ou bloquée ('+(e.type||'erreur')+').'))});
   c.requestAccessToken();
@@ -197,6 +201,7 @@ async function connect(hint){
     store.set('tok',tokens);
     if(!accounts.includes(email)){accounts.push(email);store.set('accounts',accounts);}
     await refresh(email);
+    if(!bkOn){bkOn=true;try{await restoreBk(email);}catch(x){}}
   }catch(e){msg(e.message,true);render();}
 }
 const FIELDS='id,name,mimeType,size,createdTime,webViewLink,thumbnailLink,appProperties,md5Checksum';
@@ -231,13 +236,13 @@ function pick(size){
   return null;
 }
 let CH=16*1024*1024;
-function put(url,body,hd,onp,m){return new Promise((res,rej)=>{
-  const x=new XMLHttpRequest();x.open(m||'PUT',url);
+function put(url,body,hd,onp,m,ctl){return new Promise((res,rej)=>{
+  const x=new XMLHttpRequest();x.open(m||'PUT',url);if(ctl)ctl.x=x;
   for(const k in hd)x.setRequestHeader(k,hd[k]);
   if(x.upload)x.upload.onprogress=e=>{if(onp)onp(e.loaded);};
   x.timeout=240000;
   x.onload=()=>res({s:x.status,r:x.getResponseHeader('Range'),t:x.responseText});
-  x.onerror=()=>rej(new Error('Réseau coupé'));
+  x.onerror=()=>rej(new Error('Réseau coupé'));x.onabort=()=>rej(new Error('Annulé'));
   x.ontimeout=()=>rej(new Error('Délai dépassé'));
   x.send(body);
 });}
@@ -250,7 +255,7 @@ async function upload(file,email,extra,onp){
     try{
       const bd='cf'+Date.now().toString(36),ty=file.type||'application/octet-stream';
       const body=new Blob(['--'+bd+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify({name:file.name,...meta(extra)})+'\r\n--'+bd+'\r\nContent-Type: '+ty+'\r\n\r\n',file,'\r\n--'+bd+'--']);
-      const r=await put('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields='+FIELDS,body,{Authorization:'Bearer '+t,'Content-Type':'multipart/related; boundary='+bd},l=>{if(onp)onp(l,file.size);},'POST');
+      const r=await put('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields='+FIELDS,body,{Authorization:'Bearer '+t,'Content-Type':'multipart/related; boundary='+bd},l=>{if(onp)onp(l,file.size);},'POST',onp&&onp.ctl);
       if(r.s===200||r.s===201){if(onp)onp(file.size,file.size);return done(r);}
     }catch(e){}
   }
@@ -263,9 +268,10 @@ async function upload(file,email,extra,onp){
   let off=0,fails=0,rec=null;
   while(off<tot){
     while(paused)await sleep(300);
+    if(onp&&onp.ctl&&onp.ctl.stop)throw new Error('Annulé');
     const end=Math.min(off+CH,tot),base=off,t0=Date.now();
     try{
-      const r=await put(url,file.slice(off,end),{'Content-Range':'bytes '+off+'-'+(end-1)+'/'+tot},l=>{if(onp)onp(base+l,tot);});
+      const r=await put(url,file.slice(off,end),{'Content-Range':'bytes '+off+'-'+(end-1)+'/'+tot},l=>{if(onp)onp(base+l,tot);},undefined,onp&&onp.ctl);
       if(r.s===200||r.s===201){rec=done(r);off=tot;break;}
       if(r.s===308){
         off=nextOff(r.r,end);fails=0;
@@ -275,7 +281,7 @@ async function upload(file,email,extra,onp){
       }
       throw new Error('Erreur '+r.s);
     }catch(e){
-      if(++fails>5)throw e;
+      if(++fails>5||(onp&&onp.ctl&&onp.ctl.stop))throw e;
       await new Promise(x=>setTimeout(x,1500*fails));
       try{
         const q=await put(url,'',{'Content-Range':'bytes */'+tot});
@@ -288,26 +294,28 @@ async function upload(file,email,extra,onp){
   return rec;
 }
 async function handle(files){
-  files=[...files];upN++;upUi();
+  files=[...files];if(!upN){UPQ.total=0;UPQ.fin=0;UPQ.all=false;UPQ.ring=[];}UPQ.total+=files.reduce((a,f)=>a+f.size,0);upN++;upUi();
   let wl=null;try{wl=await navigator.wakeLock.request('screen');}catch(e){}
   const used=new Set();let i=0;
   const work=async()=>{
-    while(i<files.length){
+    while(i<files.length&&!UPQ.all){
       while(paused)await sleep(300);
+      if(UPQ.all)break;
       const f=files[i++];
       const e=pick(f.size);
-      if(!e){msg('« '+f.name+' » : '+(accounts.some(live)?'aucun compte connecté sous le plafond de '+cfg.cap+' %.':'session expirée, reconnecte un compte.'),true);continue;}
+      if(!e){msg('« '+f.name+' » : '+(accounts.some(live)?'aucun compte connecté sous le plafond de '+cfg.cap+' %.':'session expirée, reconnecte un compte.'),true);UPQ.fin+=f.size;continue;}
       data[e].usage+=f.size;
-      const row=document.createElement('div');row.className='msg';$('#msgs').append(row);
-      let lastP=-1;
-      const show=(a,b)=>{const p=Math.round(a/(b||1)*100);if(p!==lastP){lastP=p;row.textContent=f.name+' → '+e+' · '+p+' %';}};
+      const ctl={stop:false,x:null};UPQ.ctls.add(ctl);const row=document.createElement('div');row.className='msg up';row.innerHTML='<span></span><button class="x" aria-label="Annuler">✕</button>';$('#msgs').append(row);
+      row.querySelector('button').onclick=()=>{ctl.stop=true;try{ctl.x&&ctl.x.abort();}catch(z){}};
+      let lastP=-1;const t0=Date.now();
+      const show=(a,b)=>{UPQ.live.set(ctl,a);const p=Math.round(a/(b||1)*100),sp=a/Math.max(1,(Date.now()-t0)/1000);if(p!==lastP){lastP=p;row.firstChild.textContent=f.name+' → '+e+' · '+p+' %'+(a>0&&a<b&&sp>1024?' · ~'+fmtT((b-a)/sp):'');}};show.ctl=ctl;
       show(0,f.size);
       try{
         const rec=await upload(f,e,undefined,show);
         used.add(e);
         if(rec){data[e].files.unshift(rec);sched();}
         row.textContent='✓ '+f.name+' enregistré dans '+e;setTimeout(()=>row.remove(),5000);
-      }catch(x){data[e].usage-=f.size;row.className='msg err';row.textContent=f.name+' : '+x.message;setTimeout(()=>row.remove(),9000);}
+      }catch(x){data[e].usage-=f.size;row.className='msg err';row.textContent=f.name+' : '+(ctl.stop?'annulé':x.message);setTimeout(()=>row.remove(),9000);}finally{UPQ.live.delete(ctl);UPQ.ctls.delete(ctl);UPQ.fin+=f.size;}
     }
   };
   await Promise.all([work(),work(),work(),work()]);
@@ -349,30 +357,69 @@ function dupSel(){
   msg(sel.size+' doublon'+(sel.size>1?'s':'')+' sélectionné'+(sel.size>1?'s':'')+' : le plus ancien de chaque groupe est conservé. Décoche ceux que tu veux garder.');render();
 }
 function regrid(){cur=items();lim=120;const g=$('.grid');if(g&&cur.length)g.innerHTML=rowsHtml();else render();}
-function upUi(){const b=$('#upq');b.hidden=!upN;b.textContent=paused?'▶ Reprendre les envois':'⏸ Mettre en pause';}
-function setHtml2(){return `<div class="pad"><div class="panel"><b>Apparence</b><p><select id="thm"><option value="">Thème de l’appareil</option><option value="light">Clair</option><option value="dark">Sombre</option></select></p></div><div class="panel"><b>Verrouillage de l’app</b><p>${lk?'Actif : '+(lk.m==='pin'?'code PIN':'dessin'):'Désactivé'}</p><p><button class="btn sm" data-a="lkpin">Code PIN</button> <button class="btn sm" data-a="lkpat">Dessin</button>${lk?' <button class="btn sm ghost" data-a="lkoff">Retirer</button>':''}</p><p class="nums">Protège l’ouverture de l’app sur cet appareil.</p></div></div>`;}
-function ask(mode,title,cancel){return new Promise(res=>{
-  const L=$('#lk');L.hidden=false;const done=v=>{L.hidden=true;L.innerHTML='';res(v);};
-  const cb=cancel?'<button class="btn ghost" id="lkc">Annuler</button>':'';
-  if(mode==='pin'){
-    L.innerHTML=`<div class="lkb"><h2>${esc(title)}</h2><input id="lki" type="password" inputmode="numeric" autocomplete="off" maxlength="12"><button class="btn" id="lko">OK</button>${cb}</div>`;
+const UPQ={all:false,total:0,fin:0,live:new Map(),ring:[],ctls:new Set()};
+function fmtT(s){s=Math.max(1,Math.round(s));return s<60?s+' s':Math.floor(s/60)+' min '+String(s%60).padStart(2,'0')+' s';}
+function upUi(){const b=$('#upq');b.hidden=!upN;if(!upN)return;const done=UPQ.fin+[...UPQ.live.values()].reduce((a,c)=>a+c,0),now=Date.now();UPQ.ring.push([now,done]);while(UPQ.ring.length>1&&now-UPQ.ring[0][0]>8000)UPQ.ring.shift();const a=UPQ.ring[0],dt=(now-a[0])/1000,rate=dt>1?(done-a[1])/dt:0,left=UPQ.total-done;$('#upp').textContent=paused?'▶':'⏸';$('#upt').textContent=paused?'En pause':(rate>1024&&left>0?'~'+fmtT(left/rate)+' · ':'')+Math.round(done/(UPQ.total||1)*100)+' %';}
+setInterval(()=>{if(upN)upUi();},1000);
+function setHtml2(){
+  const has=m=>lk&&lk[m],av=['pin','pat','sec'].filter(x=>lk&&lk[x]),N={pin:'Code PIN',pat:'Symbole',sec:'Code secret'};
+  const row=(m,l)=>`<p>${l} : ${has(m)?'actif':'non défini'} <button class="btn sm" data-a="lk${m}">${has(m)?'Changer':'Créer'}</button>${has(m)?` <button class="btn sm ghost" data-a="lkrm${m}">Retirer</button>`:''}</p>`;
+  return `<div class="pad"><div class="panel"><b>Apparence</b><p><select id="thm"><option value="">Thème de l’appareil</option><option value="light">Clair</option><option value="dark">Sombre</option></select></p></div><div class="panel"><b>Connexion à l’app</b>${row('pin','Code PIN')}${row('pat','Symbole')}<p>Code secret : ${rcv?'défini':'non défini'} <button class="btn sm" data-a="chgrec">Changer</button></p><p><label><input type="checkbox" id="secon" ${lk&&lk.sec?'checked':''}> Déverrouiller aussi avec le code secret</label></p>${av.length>1?`<p>Méthode préférée <select id="pref">${av.map(x=>`<option value="${x}"${lk.pref===x?' selected':''}>${N[x]}</option>`).join('')}</select></p>`:''}<p class="nums">Reverrouillage après 1 minute hors de l’app, ou à sa fermeture.</p></div><div class="panel"><b>Dossier verrouillé</b><p><button class="btn sm" data-a="chgdir">Modifier le code</button></p></div><div class="panel"><b>Sauvegarde et compte</b><p><button class="btn sm" data-a="bksave">Sauvegarder maintenant</button> <button class="btn sm" data-a="bkrest">Restaurer</button></p><p><button class="btn sm ghost" data-a="logout">Se déconnecter de cet appareil</button></p></div></div>`;}
+function lkHide(){const L=$('#lk');if(L){L.hidden=true;L.innerHTML='';}}
+function ask(mode,title,cancel,forgot,alts){return new Promise(res=>{
+  const L=$('#lk');L.hidden=false;const done=v=>res(v);
+  const foot=`<div class="lkx">${(alts||[]).map(a=>`<button class="btn sm ghost" data-alt="${a[0]}">Utiliser ${a[1]}</button>`).join('')}${forgot?'<button class="btn ghost" id="lkf">Code oublié ?</button>':''}${cancel?'<button class="btn ghost" id="lkc">Annuler</button>':''}</div>`;
+  if(mode==='pin'||mode==='sec'){
+    L.innerHTML=`<div class="lkb"><h2>${esc(title)}</h2><input id="lki" type="password" ${mode==='pin'?'inputmode="numeric" maxlength="12"':'maxlength="8"'} autocomplete="off"><button class="btn" id="lko">OK</button>${foot}</div>`;
     const i=$('#lki');i.focus();$('#lko').onclick=()=>done(i.value);i.onkeydown=e=>{if(e.key==='Enter')done(i.value);};
   }else{
-    L.innerHTML=`<div class="lkb"><h2>${esc(title)}</h2><div class="dots">${'<i></i>'.repeat(9)}</div>${cb}</div>`;
+    L.innerHTML=`<div class="lkb"><h2>${esc(title)}</h2><div class="dots">${'<i></i>'.repeat(9)}</div>${foot}</div>`;
     const dz=L.querySelector('.dots'),ds=[...dz.children];let seq=[],on=false;
     const clr=()=>ds.forEach(d=>d.classList.remove('on')),hit=e=>{const p=document.elementFromPoint(e.clientX,e.clientY),i=ds.indexOf(p);if(i>=0&&!seq.includes(i)){seq.push(i);p.classList.add('on');}};
     dz.onpointerdown=e=>{on=true;seq=[];clr();hit(e);};dz.onpointermove=e=>{if(on)hit(e);};
     dz.onpointerup=dz.onpointercancel=()=>{if(!on)return;on=false;if(seq.length<4){clr();msg('Relie au moins 4 points.',true);return;}done(seq.join('-'));};
   }
+  L.querySelectorAll('[data-alt]').forEach(b=>b.onclick=()=>done('__alt:'+b.dataset.alt));
+  if(forgot)$('#lkf').onclick=()=>done('__forgot__');
   if(cancel)$('#lkc').onclick=()=>done(null);
 });}
 async function setLock(mode){
-  const a=await ask(mode,mode==='pin'?'Nouveau code PIN (4 chiffres ou plus)':'Dessine ton schéma',1);if(a==null)return;
-  if(mode==='pin'&&a.length<4){msg('4 chiffres minimum.',true);return;}
-  const b=await ask(mode,'Confirme',1);if(b==null)return;if(a!==b){msg('Les deux saisies sont différentes.',true);return;}
-  const sl=[...crypto.getRandomValues(new Uint32Array(2))].join('');lk={m:mode,s:sl,h:await sha(sl+a)};store.set('lock',lk);msg('Verrou activé.');render();
+  try{
+    if(lk&&lk[mode]&&!await verifyM(mode,'Code actuel'))return;
+    const a=await ask(mode,mode==='pin'?'Nouveau code PIN (4 chiffres ou plus)':'Dessine ton nouveau schéma',1);if(a==null)return;
+    if(mode==='pin'&&a.length<4){msg('4 chiffres minimum.',true);return;}
+    const b=await ask(mode,'Confirme',1);if(b==null)return;if(a!==b){msg('Les deux saisies sont différentes.',true);return;}
+    const sl=salt();lk=lk||{};lk[mode]={s:sl,h:await sha(sl+a)};lk.pref=lk.pref||mode;store.set('lock',lk);msg('Enregistré.');
+  }finally{lkHide();render();}
 }
-async function unlockApp(){if(!lk)return;for(;;){const a=await ask(lk.m,lk.m==='pin'?'Code PIN':'Dessine ton schéma',0);if(a!=null&&await sha(lk.s+a)===lk.h)return;msg('Incorrect.',true);}}
+async function verifyM(m,title){const o=m==='sec'?rcv:lk[m];for(;;){await chkBad();const a=await ask(m,title,1);if(a==null)return false;if(await sha(o.s+a)===o.h){bad=0;return true;}bad++;msg('Incorrect.',true);}}
+async function chkBad(){if(bad>=5){bad=0;const L=$('#lk');L.hidden=false;for(let s=30;s>0;s--){L.innerHTML=`<div class="lkb"><h2>Trop d’essais</h2><p>Réessaie dans ${s} s</p></div>`;await sleep(1000);}}}
+const salt=()=>[...crypto.getRandomValues(new Uint32Array(2))].join('');
+function mig(o){if(o&&o.m){const n={pref:o.m};n[o.m]={s:o.s,h:o.h};return n;}return o;}
+const lkOn=()=>lk&&['pin','pat','sec'].some(x=>lk[x]);
+function lkSave(){if(lk&&!lkOn())lk=null;store.set('lock',lk);}
+function recForm(cancel){return new Promise(res=>{const L=$('#lk');L.hidden=false;
+  L.innerHTML=`<div class="lkb"><h2>${cancel?'Nouveau code secret':'Crée ton code secret'}</h2><p class="nums">Il sert si tu oublies un code. 8 caractères maximum.</p><input id="rc" type="password" maxlength="8" autocomplete="off" placeholder="Code secret"><input id="rh" type="text" maxlength="60" placeholder="Indice (obligatoire)" style="letter-spacing:0;font-size:1rem;width:16em"><button class="btn" id="rok">Enregistrer</button>${cancel?'<button class="btn ghost" id="rno">Annuler</button>':''}</div>`;
+  $('#rok').onclick=async()=>{const c=$('#rc').value,h=$('#rh').value.trim();if(!c||!h){msg('Le code et l’indice sont obligatoires.',true);return;}const sl=salt();rcv={s:sl,h:await sha(sl+c),hint:h};store.set('rec',rcv);res({c,h});};
+  if(cancel)$('#rno').onclick=()=>res(null);});}
+async function chgRec(){try{if(rcv&&!await verifyM('sec','Code secret actuel'))return;if(await recForm(1))msg('Code secret et indice enregistrés.');}finally{lkHide();render();}}
+async function forgotFlow(){if(!rcv){msg('Aucun code secret défini.',true);return false;}for(let n=0;n<5;n++){const a=await ask('sec','Indice : '+rcv.hint,1);if(a==null)return false;if(await sha(rcv.s+a)===rcv.h)return true;msg('Incorrect.',true);}return false;}
+async function newPin(t){const a=await ask('pin',t+' (4 chiffres ou plus)',1);if(a==null)return null;if(a.length<4){msg('4 chiffres minimum.',true);return null;}const b=await ask('pin','Confirme',1);if(b!==a){if(b!=null)msg('Les deux codes sont différents.',true);return null;}return a;}
+async function chgDir(){try{const h=store.get('pin',null);if(h){for(;;){await chkBad();const a=await ask('pin','Code actuel du dossier',1,true);if(a==null)return;if(a==='__forgot__'){if(!await forgotFlow())return;break;}if(await sha(a)===h){bad=0;break;}bad++;msg('Incorrect.',true);}}const n=await newPin('Nouveau code du dossier');if(n){store.set('pin',await sha(n));msg('Code du dossier modifié.');}}finally{lkHide();}}
+async function unlockApp(){
+  if(!lkOn())return;
+  const av=()=>['pin','pat','sec'].filter(x=>lk[x]),MN={pin:'Code PIN',pat:'Dessine ton schéma'},MA={pin:'le code PIN',pat:'le symbole',sec:'le code secret'};
+  let m=av().includes(lk.pref)?lk.pref:av()[0];
+  for(;;){
+    await chkBad();
+    const a=await ask(m,m==='sec'?'Code secret · Indice : '+rcv.hint:MN[m],0,true,av().filter(x=>x!==m).map(x=>[x,MA[x]]));
+    if(typeof a==='string'&&a.startsWith('__alt:')){m=a.slice(6);continue;}
+    if(a==='__forgot__'){if(rcv)m='sec';continue;}
+    const o=m==='sec'?rcv:lk[m];
+    if(o&&await sha(o.s+a)===o.h){bad=0;try{sessionStorage.setItem('unl','1');sessionStorage.removeItem('away');}catch(x){}lkHide();return;}
+    bad++;msg('Incorrect.',true);
+  }
+}
 
 const rp={};
 function reco(e){return rp[e]||(rp[e]=(async()=>{try{const r=await auth(e);tokens[e]={t:r.access_token,exp:Date.now()+(r.expires_in-60)*1000};store.set('tok',tokens);if(data[e])sched();return true;}catch(x){return false;}finally{delete rp[e];}})());}
@@ -389,27 +436,27 @@ const H=f=>({Authorization:'Bearer '+tokens[f.acc].t});
 const big=f=>f.thumbnailLink?f.thumbnailLink.replace(/=s\d+$/,'=s640'):'';
 async function downloadV(){
   const f=vcur;if(!f)return;
-  const row=document.createElement('div');row.className='msg';row.textContent='Téléchargement de « '+f.name+' »…';$('#msgs').append(row);
+  const ac=new AbortController(),t0=Date.now(),row=document.createElement('div');row.className='msg up';row.innerHTML='<span></span><button class="x" aria-label="Annuler">✕</button>';row.firstChild.textContent='Téléchargement de « '+f.name+' »…';$('#msgs').append(row);row.querySelector('button').onclick=()=>ac.abort();
   const u=dl(f),tot=+f.size||0,S=8<<20,N=4;
-  const one=async()=>{const r=await dfetch(f.acc,u);if(!r.ok)throw new Error('Erreur '+r.status);return [await r.blob()];};
+  const one=async()=>{const r=await dfetch(f.acc,u,{signal:ac.signal});if(!r.ok)throw new Error('Erreur '+r.status);return [await r.blob()];};
   const par=async()=>{
     const n=Math.ceil(tot/S),parts=new Array(n);let i=0,got=0,lp=-1,dead=0;
     const w=async()=>{while(i<n&&!dead){const k=i++,a=k*S,b=Math.min(a+S,tot)-1;
       for(let t=0;;t++){try{
-        const r=await dfetch(f.acc,u,{headers:{Range:'bytes='+a+'-'+b}});
+        const r=await dfetch(f.acc,u,{headers:{Range:'bytes='+a+'-'+b},signal:ac.signal});
         if(r.status!==206)throw new Error('Erreur '+r.status);
         parts[k]=await r.blob();got+=parts[k].size;break;
       }catch(e){if(t>2||dead){dead=1;throw e;}await new Promise(x=>setTimeout(x,800*(t+1)));}}
-      const p=Math.round(got/tot*100);if(p!==lp){lp=p;row.textContent=f.name+' · '+p+' %';}}};
+      const p=Math.round(got/tot*100);if(p!==lp){lp=p;{const sp=got/Math.max(1,(Date.now()-t0)/1000);row.firstChild.textContent=f.name+' · '+p+' %'+(sp>1024&&got<tot?' · ~'+fmtT((tot-got)/sp):'');}}}};
     await Promise.all(Array.from({length:N},w));if(parts.reduce((x,p)=>x+(p?p.size:0),0)!==tot)throw new Error('incomplet');return parts;
   };
   try{
     let parts;
-    if(tot>S){try{parts=await par();}catch(e){parts=await one();}}else parts=await one();
+    if(tot>S){try{parts=await par();}catch(e){if(ac.signal.aborted)throw e;parts=await one();}}else parts=await one();
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(parts,{type:f.mimeType}));a.download=f.name;document.body.append(a);a.click();
     setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},60000);
     row.textContent='✓ '+f.name+' téléchargé';setTimeout(()=>row.remove(),4000);
-  }catch(e){row.className='msg err';row.textContent='Téléchargement impossible ('+e.message+').';setTimeout(()=>row.remove(),9000);}
+  }catch(e){row.className='msg err';row.textContent=ac.signal.aborted?'Téléchargement annulé.':'Téléchargement impossible ('+e.message+').';setTimeout(()=>row.remove(),9000);}
 }
 async function openV(f){
   closeV();vcur=f;$('#vfav').textContent=fav.has(f.k)?'★':'☆';
@@ -551,12 +598,43 @@ function dirNav(){return '<h3>Dossiers</h3>'+dirs().map(d=>`<button class="n" da
 async function sha(t){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)))].map(b=>b.toString(16).padStart(2,'0')).join('');}
 async function unlock(){
   if(unlocked)return true;
-  const h=store.get('pin',null);
-  const p=prompt(h?'Code du dossier verrouillé :':'Crée un code pour le dossier verrouillé (4 caractères ou plus) :');
-  if(!p||(!h&&p.length<4))return false;
-  if(!h){store.set('pin',await sha(p));unlocked=true;msg('Code créé sur cet appareil.');return true;}
-  if(await sha(p)===h){unlocked=true;return true;}
-  msg('Code incorrect.',true);return false;
+  try{const h=store.get('pin',null);
+    if(!h){const n=await newPin('Crée un code pour le dossier verrouillé');if(!n)return false;store.set('pin',await sha(n));unlocked=true;msg('Code créé sur cet appareil.');return true;}
+    for(;;){await chkBad();const a=await ask('pin','Code du dossier verrouillé',1,true);if(a==null)return false;
+      if(a==='__forgot__'){if(await forgotFlow()){const n=await newPin('Nouveau code du dossier');if(n){store.set('pin',await sha(n));unlocked=true;return true;}}return false;}
+      if(await sha(a)===h){bad=0;unlocked=true;return true;}bad++;msg('Code incorrect.',true);}
+  }finally{lkHide();}
+}
+const BKN='cloudy-backup.json';
+function bkSoon(){clearTimeout(bkT);bkT=setTimeout(()=>backup().catch(()=>{}),4000);}
+async function bkFind(e){const r=await api('files?spaces=appDataFolder&q='+encodeURIComponent("name='"+BKN+"'")+'&fields=files(id)',e);return r.files&&r.files[0]?r.files[0].id:null;}
+async function backup(){
+  let ok=0,fail=0;if(!bkOn)return {ok,fail};
+  const body=JSON.stringify({v:1,t:Date.now(),accounts,fav:[...fav],dirs:folders,lay,cap:cfg.cap,theme:cfg.theme||'',full:!!cfg.full});
+  for(const e of accounts){if(!live(e))continue;
+    try{const id=await bkFind(e);
+      const r=id?await dfetch(e,'https://www.googleapis.com/upload/drive/v3/files/'+id+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body})
+        :await dfetch(e,'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',{method:'POST',headers:{'Content-Type':'multipart/related; boundary=bk'},body:'--bk\r\nContent-Type: application/json\r\n\r\n'+JSON.stringify({name:BKN,parents:['appDataFolder']})+'\r\n--bk\r\nContent-Type: application/json\r\n\r\n'+body+'\r\n--bk--'});
+      r.ok?ok++:fail++;}catch(x){fail++;}}
+  return {ok,fail};
+}
+async function restoreBk(e){
+  const id=await bkFind(e);if(!id)return false;
+  const r=await dfetch(e,'https://www.googleapis.com/drive/v3/files/'+id+'?alt=media');if(!r.ok)return false;const b=await r.json();
+  if(!confirm('Sauvegarde trouvée : '+(b.accounts||[]).length+' adresse(s), '+(b.fav||[]).length+' favori(s). Restaurer ?'))return false;
+  (b.accounts||[]).forEach(a=>{if(!accounts.includes(a))accounts.push(a);});store.set('accounts',accounts);
+  (b.fav||[]).forEach(k=>fav.add(k));store.set('fav',[...fav]);
+  if(b.dirs){folders.splice(0,folders.length,...b.dirs);store.set('dirs',folders);}
+  if(b.lay){lay=b.lay;store.set('lay',lay);}
+  cfg.cap=b.cap||cfg.cap;cfg.theme=b.theme||'';if(b.full!=null)cfg.full=b.full;store.set('cfg',cfg);applyTheme();
+  msg('Sauvegarde restaurée. Reconnecte tes autres adresses.');render();return true;
+}
+async function logout(){
+  if(!confirm('Se déconnecter de cet appareil ? Adresses, jetons, codes et données locales seront effacés. Tes fichiers Drive et ta sauvegarde ne sont pas touchés.'))return;
+  try{for(const e of accounts)if(live(e)&&window.google)google.accounts.oauth2.revoke(tokens[e].t,()=>{});}catch(x){}
+  const id=cfg.clientId;clearTimeout(bkT);bkOn=false;localStorage.clear();try{sessionStorage.clear();}catch(x){}localStorage.setItem('cfg',JSON.stringify({clientId:id,cap:90}));
+  try{indexedDB.databases().then(l=>l.forEach(d=>indexedDB.deleteDatabase(d.name)));}catch(x){}
+  setTimeout(()=>location.reload(),500);
 }
 async function go(v,fd){
   if(v==='locked'&&!await unlock())return;
@@ -666,7 +744,7 @@ function render(){
   if(view==='settings'){m.innerHTML=settingsHtml()+setHtml2();$('#thm').value=cfg.theme||'';cur=[];return;}
   cur=items();
   const dead=accounts.filter(e=>!live(e));
-  m.innerHTML=edBanner()+(dead.length?'<div class="banner">Session expirée : '+dead.map(e=>`<button class="btn sm" data-re="${esc(e)}">Reconnecter ${esc(e)}</button>`).join('')+'</div>':'')
+  m.innerHTML=edBanner()+(view==='locked'?'<div class="banner">🔒 <button class="btn sm ghost" data-a="chgdir">Modifier le code du dossier</button></div>':'')+(dead.length?'<div class="banner">Session expirée : '+dead.map(e=>`<button class="btn sm" data-re="${esc(e)}">Reconnecter ${esc(e)}</button>`).join('')+'</div>':'')
     +(cur.length?`<div class="grid${selMode?' sm':''}">`+rowsHtml()+'</div><div id="more" style="height:1px"></div>'
       :`<p class="empty">${accounts.length?(dead.length?'Reconnecte tes comptes pour voir tes fichiers.':'Rien ici pour l’instant. Touche + pour envoyer un fichier.'):'Ouvre le menu, puis « Connecter une adresse » pour commencer.'}</p>`);
 }
@@ -681,8 +759,13 @@ document.addEventListener('click',e=>{
     if(k==='fav'){const ks=[...sel],all=ks.every(x=>fav.has(x));ks.forEach(x=>all?fav.delete(x):fav.add(x));store.set('fav',[...fav]);selMode=false;sel.clear();render();msg(all?'Retiré des favoris.':'Ajouté aux favoris.');return;}
     if(k==='res'){restore(cur.filter(f=>sel.has(f.k)));return;}
     if(k==='dup'){closeMenu();dupSel();return;}
-    if(k==='lkpin'||k==='lkpat'){setLock(k==='lkpin'?'pin':'pat');return;}
-    if(k==='lkoff'){lk=null;store.set('lock',null);render();return;}
+    if(k==='lkpin'||k==='lkpat'){setLock(k.slice(2));return;}
+    if(k==='lkrmpin'||k==='lkrmpat'){const m=k.slice(4);delete lk[m];if(lk.pref===m)lk.pref=['pin','pat','sec'].find(x=>lk[x]);lkSave();render();return;}
+    if(k==='chgrec'){chgRec();return;}
+    if(k==='chgdir'){chgDir();return;}
+    if(k==='bksave'){bkOn=true;backup().then(r=>msg(r.ok?'Sauvegarde envoyée ('+r.ok+' adresse'+(r.ok>1?'s':'')+').':'Reconnecte l’adresse pour autoriser la sauvegarde.',!r.ok));return;}
+    if(k==='bkrest'){const e=accounts.find(live);if(!e){msg('Connecte d’abord une adresse.',true);return;}restoreBk(e).then(o=>{if(!o)msg('Aucune sauvegarde trouvée.',true);});return;}
+    if(k==='logout'){logout();return;}
     if(k==='gsel'){const all=sort==='custom'?ordered(cur):cur.map(f=>f.k);let j=all.indexOf(a.dataset.g)-1;const g=[];while(j>=0&&!all[j].startsWith('gap:'))g.push(all[j--]);const on=g.every(x=>sel.has(x));g.forEach(x=>on?sel.delete(x):sel.add(x));render();return;}
     if(k==='sel'){selMode=true;sel.clear();render();}
     if(k==='more'){openMenu();return;}
@@ -728,7 +811,8 @@ document.addEventListener('click',e=>{
   if(t.closest('#vx')){closeViewer();return;}
   if(t.closest('#vd')){downloadV();return;}
   if(t.closest('#vfav')){if(vcur){const k=vcur.k;fav.has(k)?fav.delete(k):fav.add(k);store.set('fav',[...fav]);$('#vfav').textContent=fav.has(k)?'★':'☆';}return;}
-  if(t.closest('#upq')){paused=!paused;upUi();return;}
+  if(t.closest('#upp')){paused=!paused;upUi();return;}
+  if(t.closest('#upx')){if(confirm('Annuler tous les envois en cours et en attente ?')){UPQ.all=true;paused=false;UPQ.ctls.forEach(c=>{c.stop=true;try{c.x&&c.x.abort();}catch(z){}});upUi();}return;}
   if(t.closest('#vdel')){if(vcur)del([vcur]);return;}
   if(!t.closest('#up'))$('#up').classList.remove('open');
 });
@@ -737,6 +821,8 @@ document.addEventListener('change',e=>{
   const t=e.target;
   if(t.id==='sort'){sort=t.value;render();}
   if(t.id==='dt'){dtf=t.value;regrid();}
+  if(t.id==='secon'){lk=lk||{};if(t.checked)lk.sec=1;else delete lk.sec;lk.pref=lk.pref||['pin','pat','sec'].find(x=>lk[x]);lkSave();render();}
+  if(t.id==='pref'){lk.pref=t.value;store.set('lock',lk);}
   if(t.id==='thm'){cfg.theme=t.value;store.set('cfg',cfg);applyTheme();}
   if(t.id==='cid'){cfg.clientId=t.value.trim();store.set('cfg',cfg);}
   if(t.id==='full'){cfg.full=t.checked;store.set('cfg',cfg);for(const k in tokens)delete tokens[k];store.set('tok',tokens);for(const k in data)delete data[k];msg('Reconnecte tes comptes pour appliquer ce changement.');render();}
@@ -762,9 +848,22 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('#v').hidden)
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 {const L=document.createElement('div');L.id='lk';L.hidden=true;document.body.append(L);}
 document.addEventListener('input',e=>{if(e.target.id==='q'){q=e.target.value;regrid();}});
-document.addEventListener('pointerup',e=>{if(Date.now()-lastRe<30000||!navigator.onLine||!$('#lk').hidden)return;if(e.target.closest&&e.target.closest('[data-re],#add,#add2,[data-rm]'))return;const a=accounts.find(x=>!live(x));if(!a)return;lastRe=Date.now();reco(a).then(ok=>{if(ok)boot(a);});},true);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)away=Date.now();else if(lk&&away&&Date.now()-away>30000&&$('#lk').hidden)unlockApp();});
-if(lk)unlockApp();
+document.addEventListener('pointerup',e=>{
+  if(Date.now()-lastRe<15000||!navigator.onLine||!$('#lk').hidden)return;
+  if(e.target.closest&&e.target.closest('[data-re],#add,#add2,[data-rm]'))return;
+  const a=accounts.find(x=>tokens[x]&&(!live(x)||tokens[x].exp-Date.now()<240000));if(!a)return;
+  lastRe=Date.now();reco(a).then(ok=>{if(ok)boot(a);else msg('Reconnexion automatique impossible : touche « Reconnecter » dans le bandeau.',true);});
+},true);
+document.addEventListener('visibilitychange',()=>{
+  try{if(document.hidden){sessionStorage.setItem('away',Date.now());return;}
+  const aw=+(sessionStorage.getItem('away')||0);sessionStorage.removeItem('away');
+  if(aw&&Date.now()-aw>60000){unlocked=false;if(lkOn()&&$('#lk').hidden){sessionStorage.removeItem('unl');unlockApp();}}}catch(x){}
+});
+(async()=>{
+  if(!rcv){await recForm(0);lkHide();}
+  let aw=0,un='';try{aw=+(sessionStorage.getItem('away')||0);un=sessionStorage.getItem('unl');}catch(x){}
+  if(lkOn()&&(un!=='1'||(aw&&Date.now()-aw>60000)))await unlockApp();
+})();
 </script>
 </body>
 </html>
