@@ -1,0 +1,37 @@
+{
+ "name": "Cloudy",
+ "short_name": "Cloudy",
+ "id": "./index.html",
+ "start_url": "./index.html",
+ "scope": "./",
+ "display": "standalone",
+ "lang": "fr",
+ "description": "Galerie privée de photos et vidéos stockées dans Google Drive.",
+ "categories": [
+  "photo",
+  "utilities"
+ ],
+ "background_color": "#0b1220",
+ "theme_color": "#101820",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512-maskable.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ],
+  "share_target": {"action": "./_share", "method": "POST", "enctype": "multipart/form-data", "params": {"files": [{"name": "f", "accept": ["image/*", "video/*"]}]}}
+}
