@@ -149,7 +149,7 @@ header{backdrop-filter:blur(12px)}.t{border-radius:6px;transition:transform .12s
 <script>
 const $=s=>document.querySelector(s);
 const store={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-const CID='119326533283-dvl40ha49vmmg4c0fnv1cnop5v237bj1.apps.googleusercontent.com';
+const CID='119326533283-dvl40ha49vmmg4c0fnv1cnop5v217bj1.apps.googleusercontent.com';
 let cfg=store.get('cfg',{clientId:CID,cap:90});if(!cfg.clientId)cfg.clientId=CID;
 const norm=e=>{let [u,d]=String(e).trim().toLowerCase().split('@');if(d==='gmail.com'||d==='googlemail.com'){u=u.split('+')[0].replace(/\./g,'');d='gmail.com';}return u+'@'+d;};
 const sameM=(a,b)=>norm(a)===norm(b),MAIL=/^[^@\s]+@[^@\s]+\.[^@\s]+$/;
